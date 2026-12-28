@@ -1,59 +1,50 @@
-# Throttle-by-Wire (TBW) — Autonomous Throttle Control
+# TBW – Autonomous Throttle Control
 
-This repository contains the TBW project files supplied in `TBW_26.zip`, organized into source-code, data, and documentation folders.
+Repository for the supplied Throttle-by-Wire (TBW) Arduino and Jetson code, plus decoded wheel-speed test data.
 
-## Project scope represented by this upload
+## Repository contents
 
-The supplied files describe an Arduino UNO-based throttle controller using an MCP2515 CAN interface and MCP4725 I2C DAC, wheel-speed feedback, and a Jetson-side Python controller that combines TBW and BBW commands on one SocketCAN interface.
+```text
+Arduino_UNO/
+  ArduinoCode.ino
+  ArduinoCodeForJetsonUserInput.ino
+Jetson/
+  JetsonPythonCode_TBW.py
+Testing/
+  decoded_speed.csv
+docs/
+  PROJECT_NOTES.md
+```
 
-> **Hardware/version note:** These files represent the Arduino UNO + MCP2515 + MCP4725 implementation. They do not contain the newer ESP32-WROOM-32 / MCP602 implementation discussed separately. Do not treat this repository snapshot as documentation or firmware for that newer hardware revision.
+## Current supplied implementation
 
-## Repository layout
+The Arduino sketches use an MCP2515 CAN controller (500 kbit/s, 8 MHz crystal) and an MCP4725 DAC at I2C address `0x60`.
 
-- `firmware/arduino/ArduinoCode.ino` — basic CAN-to-DAC throttle command sketch.
-- `firmware/arduino/ArduinoCodeForJetsonUserInput.ino` — throttle command and wheel-speed feedback sketch.
-- `jetson/JetsonPythonCode_TBW.py` — Jetson AEB test controller for TBW + BBW on shared CAN.
-- `data/decoded_speed.csv` — decoded speed log supplied with the project.
-- `docs/PROJECT_NOTES.md` — file inventory, CAN map, and validation cautions.
+- CAN `0x100`: throttle percentage command from Jetson; byte 0 is 0–100%.
+- CAN `0x3F5`: wheel-speed feedback from the second Arduino sketch; bytes 0–1 encode a raw value scaled by 0.01 km/h.
+- The Jetson Python script uses SocketCAN channel `can1` at 500 kbit/s and combines TBW and BBW test commands.
 
-## CAN messages in the supplied code
+## Dependencies
 
-| CAN ID | Direction | Meaning | Payload |
-|---|---|---|---|
-| 0x100 | Jetson → TBW Arduino | Throttle command | Byte 0 = 0–100 percent |
-| 0x3F5 | TBW Arduino → bus/radar | Wheel speed | Byte 0 = LSB, Byte 1 = MSB; raw value scaled by 0.01 km/h |
-| 0x200 | Jetson → BBW Arduino | Brake command | Byte 0 = 0–100 percent |
-| 0x201 | Jetson → BBW Arduino | Brake emergency stop | Byte 0 = 0x01 |
-| 0x202 | Jetson → BBW Arduino | Brake heartbeat | Byte 0 = 0x01 |
-| 0x101 | Jetson → TBW Arduino | Throttle emergency stop | **Unverified by the supplied TBW Arduino sketches** |
-| 0x102 | Jetson → TBW Arduino | Throttle heartbeat | **Unverified by the supplied TBW Arduino sketches** |
+Arduino:
+- MCP_CAN library compatible with the MCP2515 module
+- Adafruit MCP4725 library
 
-## Safety and validation status
+Jetson:
+- Python 3
+- `python-can`
+- Linux SocketCAN configured for `can1` at 500000 bit/s
 
-- The Jetson script itself explicitly marks TBW CAN IDs `0x101` and `0x102` as unverified on the Arduino side.
-- The supplied Arduino sketches listen for throttle command `0x100`; they do not implement the TBW emergency-stop frame `0x101` or heartbeat frame `0x102`.
-- The advanced Arduino sketch returns its DAC target to `IDLE_DAC` after a 500 ms throttle-command timeout. The basic sketch sets its target DAC to zero after 500 ms.
-- The shared CAN bus means a bus/interface fault can affect both brake and throttle command delivery.
-- This repository is a source snapshot, not evidence of vehicle-level safety validation. Bench-test with the drive wheels safely unloaded and verify the actual controller's safe-state behavior before any vehicle operation.
-
-## Jetson setup
-
-The Python controller requires `python-can` and a configured SocketCAN interface. The supplied script uses `can1` at 500 kbit/s:
+Example interface setup (adapt interface name and hardware to the actual adapter):
 
 ```bash
-pip3 install python-can
 sudo ip link set can1 down
 sudo ip link set can1 type can bitrate 500000
 sudo ip link set can1 up
-python3 jetson/JetsonPythonCode_TBW.py
 ```
 
-These commands assume the CAN adapter is actually registered as `can1`; confirm the interface name on the Jetson before running.
+## Important safety limitation
 
-## Data
+The Jetson script sends TBW emergency-stop (`0x101`) and heartbeat (`0x102`) frames, but the supplied Arduino sketches do not implement those TBW message handlers. The Jetson source itself marks this as unverified. Do not treat those messages as a working emergency-stop or watchdog mechanism. Review `docs/PROJECT_NOTES.md` before bench testing.
 
-The supplied CSV contains 1,588 rows and four columns: `Byte0`, `Byte1`, `Raw`, and `Speed_kmph`. It is preserved as provided.
-
-## Important
-
-No claim is made that the code has been tested against the current vehicle hardware. Review pin assignments, DAC scaling, controller input range, CAN termination, message timing, and fail-safe behavior against the exact hardware revision before use.
+This repository preserves the supplied implementation; it is not a safety certification or evidence of successful integrated vehicle testing.
